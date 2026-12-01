@@ -1,0 +1,73 @@
+
+name: Build MusicU Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'MusicU-2.0-Source-Fixed-InstallerPatch.zip'
+      - '.github/workflows/windows-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Extract MusicU source ZIP
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'MusicU-2.0-Source-Fixed-InstallerPatch.zip'
+
+          if (-not (Test-Path $archive)) {
+            throw "Patched MusicU source ZIP was not found."
+          }
+
+          $extractDir = Join-Path $env:RUNNER_TEMP 'MusicUSource'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
+
+          $sourceRoot = Join-Path $extractDir 'MusicU-2.0'
+
+          if (-not (Test-Path (Join-Path $sourceRoot 'scripts/build.ps1'))) {
+            throw "Expected MusicU-2.0/scripts/build.ps1 was not found."
+          }
+
+          "MUSICU_SOURCE_ROOT=$sourceRoot" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build application and custom EXE installer
+        shell: pwsh
+        run: |
+          Set-Location $env:MUSICU_SOURCE_ROOT
+          ./scripts/build.ps1
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:MUSICU_SOURCE_ROOT 'artifacts/installer/MusicU-Setup.exe'
+
+          if (-not (Test-Path $installer)) {
+            throw "MusicU-Setup.exe was not generated."
+          }
+
+          Write-Host "Installer verified: $installer"
+
+      - name: Upload MusicU installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicU-Windows-Installer
+          path: ${{ runner.temp }}/MusicUSource/MusicU-2.0/artifacts/installer/MusicU-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
